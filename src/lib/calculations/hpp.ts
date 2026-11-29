@@ -39,6 +39,10 @@ export type DeliveryOrderFinancialInput = {
   solarConsumedLiters: number;
   solarPricePerLiter: number;
   ratePerTon: number;
+  /** Mining route ID (if set, prefers latest FuelStockLog.fuelPricePerLiter) */
+  routeId?: string | null;
+  /** Latest FuelStockLog.fuelPricePerLiter for mining DOs */
+  ftFuelPricePerLiter?: number | null;
   /**
    * Share of daily fixed costs for this DO (0–1).
    * Default 1 = charge full daily allocation to this trip.
@@ -83,9 +87,14 @@ export function calculateRevenue(netto: number, ratePerTon: number): number {
 
 export function calculateSolarCost(
   solarConsumedLiters: number,
-  solarPricePerLiter: number
+  solarPricePerLiter: number,
+  opts?: { routeId?: string | null; ftFuelPricePerLiter?: number | null }
 ): number {
-  return solarConsumedLiters * solarPricePerLiter;
+  const effectivePrice =
+    opts?.routeId && opts.ftFuelPricePerLiter && opts.ftFuelPricePerLiter > 0
+      ? opts.ftFuelPricePerLiter
+      : solarPricePerLiter;
+  return solarConsumedLiters * effectivePrice;
 }
 
 export function calculateDriverCost(
@@ -191,7 +200,8 @@ export function calculateHpp(params: {
 
   const solarCost = calculateSolarCost(
     op.solarConsumedLiters,
-    op.solarPricePerLiter || costConfig.globalSolarPrice
+    op.solarPricePerLiter || costConfig.globalSolarPrice,
+    { routeId: op.routeId, ftFuelPricePerLiter: op.ftFuelPricePerLiter }
   );
 
   const driverCost = calculateDriverCost(op.netto, driver, opsDays, share);

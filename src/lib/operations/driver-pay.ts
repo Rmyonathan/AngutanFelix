@@ -93,3 +93,67 @@ export function computeDoDriverPayLegacy(
   }
 }
 
+export type MiningRitaseTier = {
+  minRit: number;
+  ratePerRit: number;
+};
+
+export type MiningDriverPayInput = {
+  baseSalary: number;
+  ritaseCount: number;
+  /** Flat rate per rit, or use tieredBrackets for progressive tiers */
+  ritaseRate?: number;
+  tieredBrackets?: MiningRitaseTier[];
+  periodPa: number;
+  periodUa: number;
+  targetPa?: number;
+  targetUa?: number;
+  paUaBonusPool?: number;
+  bpjsDeduction?: number;
+};
+
+export type MiningDriverPayResult = {
+  baseSalary: number;
+  ritasePay: number;
+  paUaBonus: number;
+  bpjsDeduction: number;
+  netPay: number;
+};
+
+/**
+ * Mining Driver Payroll: Base Salary + Tiered Ritase Rate + PA/UA Bonus − BPJS.
+ * Pulls verified DO ritase counts and period PA/UA from mining-kpi.ts.
+ */
+export function computeMiningDriverPay(
+  input: MiningDriverPayInput
+): MiningDriverPayResult {
+  const targetPa = input.targetPa ?? 0.85;
+  const targetUa = input.targetUa ?? 0.70;
+  let rate = input.ritaseRate ?? 0;
+
+  if (input.tieredBrackets && input.tieredBrackets.length > 0) {
+    const sorted = [...input.tieredBrackets].sort((a, b) => b.minRit - a.minRit);
+    const matched = sorted.find((b) => input.ritaseCount >= b.minRit);
+    if (matched) rate = matched.ratePerRit;
+  }
+
+  const ritasePay = input.ritaseCount * rate;
+  const paUaBonus =
+    input.periodPa >= targetPa && input.periodUa >= targetUa
+      ? input.paUaBonusPool ?? 0
+      : 0;
+  const bpjsDeduction = input.bpjsDeduction ?? 0;
+  const netPay = Math.max(
+    0,
+    input.baseSalary + ritasePay + paUaBonus - bpjsDeduction
+  );
+
+  return {
+    baseSalary: input.baseSalary,
+    ritasePay,
+    paUaBonus,
+    bpjsDeduction,
+    netPay,
+  };
+}
+

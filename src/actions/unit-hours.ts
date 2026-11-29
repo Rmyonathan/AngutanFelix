@@ -98,6 +98,11 @@ export async function saveDailyUnitHours(
       const lockedUnits = new Set(
         existing.filter((x) => x.isLocked).map((x) => x.unitId)
       );
+      if (lockedUnits.size > 0) {
+        throw new Error(
+          `Periode ${parsed.data.date} (${parsed.data.shift}) sudah dikunci (Period Lock). Buka kunci dulu di Dashboard.`
+        );
+      }
 
       let count = 0;
       for (const entry of parsed.data.entries) {
@@ -253,7 +258,11 @@ export async function upsertProductionPlans(
             },
           },
         });
-        if (existing?.isLocked) continue;
+        if (existing?.isLocked) {
+          throw new Error(
+            `Plan tanggal ${dateStr} sudah dikunci (Period Lock). Buka kunci dulu di Dashboard.`
+          );
+        }
 
         const upserted = await tx.productionPlan.upsert({
           where: {

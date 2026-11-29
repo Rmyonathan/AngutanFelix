@@ -363,6 +363,34 @@ export async function commitImportRows(
       return { success: false, error: "Tidak ada baris untuk disimpan" };
     }
 
+    // Period Lock guard: block import on dates that already have locked DOs or status logs
+    const importDates = Array.from(
+      new Set(
+        activeRows
+          .map((r) => tryParseDateOnly(r.date))
+          .filter((d): d is Date => d !== null)
+      )
+    );
+    if (importDates.length > 0) {
+      const [lockedDo, lockedLog] = await Promise.all([
+        prisma.deliveryOrder.findFirst({
+          where: { date: { in: importDates }, isLocked: true },
+          select: { date: true },
+        }),
+        prisma.dailyUnitStatusLog.findFirst({
+          where: { date: { in: importDates }, isLocked: true },
+          select: { date: true },
+        }),
+      ]);
+      const lockedDate = lockedDo?.date ?? lockedLog?.date;
+      if (lockedDate) {
+        return {
+          success: false,
+          error: `Periode tanggal ${lockedDate.toISOString().slice(0, 10)} sudah dikunci (Period Lock). Buka kunci terlebih dahulu.`,
+        };
+      }
+    }
+
     // Re-validate before committing
     const recheck = await validateImportRows(activeRows);
     if (!recheck.success) return recheck;
