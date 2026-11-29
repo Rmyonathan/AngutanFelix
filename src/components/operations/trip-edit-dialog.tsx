@@ -324,13 +324,6 @@ export function TripEditDialog({
               onChange={(ratePerTon) => setForm({ ...form, ratePerTon })}
             />
           </div>
-          <div>
-            <Label>Uang Jalan (Rp)</Label>
-            <MoneyField
-              value={form.uangJalan}
-              onChange={(uangJalan) => setForm({ ...form, uangJalan })}
-            />
-          </div>
           {driverProfile(form.driverId) && (
             <div className="sm:col-span-2">
               <DriverPayFields
@@ -393,26 +386,6 @@ export function TripEditDialog({
                   Math.round(Number(form.solarLiters || 0) * Number(form.solarPricePerLiter || 0))
                 )}
               </p>
-            </div>
-          </fieldset>
-
-          <fieldset className="grid gap-3 rounded-lg border border-neutral-200 p-3 sm:col-span-2 sm:grid-cols-2">
-            <legend className="px-1 text-xs font-semibold text-neutral-600">Biaya lain</legend>
-            <div>
-              <Label>Nominal (Rp)</Label>
-              <MoneyField
-                placeholder="kosong = tidak ada"
-                value={form.otherAmount}
-                onChange={(otherAmount) => setForm({ ...form, otherAmount })}
-              />
-            </div>
-            <div>
-              <Label>Keterangan</Label>
-              <Input
-                placeholder="mis. tol, parkir"
-                value={form.otherDescription}
-                onChange={(e) => setForm({ ...form, otherDescription: e.target.value })}
-              />
             </div>
           </fieldset>
 

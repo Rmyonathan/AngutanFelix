@@ -38,6 +38,7 @@ function visibleChildren(
   if (!item.children) return [];
   return item.children.filter((child) => {
     if (child.ownerOnly && role !== "OWNER") return false;
+    if (child.operatorOnly && role !== "OPERATOR") return false;
     if (!child.permission) return true;
     return grantsPermission(grants, child.permission);
   });

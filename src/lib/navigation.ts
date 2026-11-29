@@ -6,6 +6,8 @@ export type NavChild = {
   permission?: Permission;
   /** Visible only when logged in as Owner */
   ownerOnly?: boolean;
+  /** Visible only when logged in as Operator (driver) */
+  operatorOnly?: boolean;
 };
 
 export type NavItem = {
@@ -36,14 +38,14 @@ export const NAV_ITEMS: NavItem[] = [
     matchAny: ["field:submit", "ops:verify", "ops:manual", "operations:write", "operations:read", "fuel:read"],
     children: [
       {
-        href: "/upload",
-        label: "Upload Dokumen",
-        permission: "field:submit",
+        href: "/operations/import",
+        label: "Import Ritase",
+        permission: "ops:manual",
       },
       {
-        href: "/operations/verify",
-        label: "Verifikasi Dokumen",
-        permission: "ops:verify",
+        href: "/operations/unit-hours",
+        label: "Jam Operasi & Plan",
+        permission: "ops:manual",
       },
       {
         href: "/operations/trips",
@@ -54,6 +56,17 @@ export const NAV_ITEMS: NavItem[] = [
         href: "/operations/solar",
         label: "Konsumsi Solar",
         permission: "fuel:read",
+      },
+      {
+        href: "/operations/verify",
+        label: "Verifikasi Dokumen",
+        permission: "ops:verify",
+      },
+      {
+        href: "/upload",
+        label: "Upload Dokumen",
+        permission: "field:submit",
+        operatorOnly: true,
       },
     ],
   },

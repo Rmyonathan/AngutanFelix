@@ -166,6 +166,84 @@ async function main() {
     });
   }
 
+  const ptrRoute = await prisma.haulingRoute.findUnique({ where: { code: "PTR" } });
+  const dt01 = await prisma.masterUnit.findUnique({ where: { unitNumber: "DT-01" } });
+  if (ptrRoute) {
+    const baseDate = new Date();
+    baseDate.setUTCHours(0, 0, 0, 0);
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(baseDate);
+      d.setUTCDate(baseDate.getUTCDate() - i);
+      await prisma.productionPlan.upsert({
+        where: {
+          date_routeId_shift: {
+            date: d,
+            routeId: ptrRoute.id,
+            shift: "DAY",
+          },
+        },
+        update: {},
+        create: {
+          date: d,
+          routeId: ptrRoute.id,
+          shift: "DAY",
+          plannedUnits: 14,
+          plannedRit: 4,
+          plannedTon: 2800,
+          mohhPerUnit: 12,
+          targetPa: 0.85,
+          targetUa: 0.70,
+          targetPty: 28.0,
+        },
+      });
+
+      if (dt01) {
+        const existingLog = await prisma.dailyUnitStatusLog.findFirst({
+          where: { unitId: dt01.id, date: d, shift: "DAY" },
+        });
+        if (!existingLog) {
+          await prisma.dailyUnitStatusLog.createMany({
+            data: [
+              {
+                unitId: dt01.id,
+                date: d,
+                shift: "DAY",
+                statusCode: "EWH",
+                lossOwner: "NONE",
+                durationHours: 8.5,
+              },
+              {
+                unitId: dt01.id,
+                date: d,
+                shift: "DAY",
+                statusCode: "S_RAIN",
+                lossOwner: "OWNER_PKP",
+                durationHours: 1.5,
+                notes: "Hujan ringan",
+              },
+              {
+                unitId: dt01.id,
+                date: d,
+                shift: "DAY",
+                statusCode: "D_QUEUE",
+                lossOwner: "OWNER_PKP",
+                durationHours: 1.0,
+              },
+              {
+                unitId: dt01.id,
+                date: d,
+                shift: "DAY",
+                statusCode: "BD",
+                lossOwner: "PLANT",
+                durationHours: 1.0,
+              },
+            ],
+          });
+        }
+      }
+    }
+  }
+
   console.log("Seed OK. Owner:", owner.email, "/ password123");
 }
 

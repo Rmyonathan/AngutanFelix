@@ -132,6 +132,23 @@ enum HaulingShift {
   NIGHT
 }
 
+enum UnitStatusCode {
+  EWH
+  S9_STOP_OPS
+  S_RAIN
+  S_NO_OP
+  D_QUEUE
+  D_INTERNAL
+  BD
+}
+
+enum LossOwner {
+  NONE
+  PLANT
+  OWNER_PKP
+  INTERNAL
+}
+
 // ─── Auth / RBAC ─────────────────────────────────────────────────────────────
 
 model User {
@@ -204,6 +221,7 @@ model MasterUnit {
   journalEntries         HppJournalEntry[]
   operationalCosts       OperationalCost[]
   inventoryTransactions  InventoryTransaction[]
+  dailyStatusLogs        DailyUnitStatusLog[]
 
   @@map("master_units")
 }
@@ -289,9 +307,53 @@ model HaulingRoute {
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt
 
-  deliveryOrders DeliveryOrder[]
+  deliveryOrders  DeliveryOrder[]
+  productionPlans ProductionPlan[]
 
   @@map("hauling_routes")
+}
+
+model ProductionPlan {
+  id           String       @id @default(cuid())
+  date         DateTime     @db.Date
+  routeId      String
+  shift        HaulingShift @default(DAY)
+  plannedUnits Int
+  plannedRit   Int
+  plannedTon   Float
+  mohhPerUnit  Float        @default(12)
+  targetPa     Float        @default(0.85)
+  targetUa     Float        @default(0.70)
+  targetPty    Float        @default(28.0)
+  isLocked     Boolean      @default(false)
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  route HaulingRoute @relation(fields: [routeId], references: [id], onDelete: Cascade)
+
+  @@unique([date, routeId, shift])
+  @@index([date, shift])
+  @@map("production_plans")
+}
+
+model DailyUnitStatusLog {
+  id            String         @id @default(cuid())
+  unitId        String
+  date          DateTime       @db.Date
+  shift         HaulingShift   @default(DAY)
+  statusCode    UnitStatusCode
+  lossOwner     LossOwner
+  durationHours Float
+  notes         String?
+  isLocked      Boolean        @default(false)
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  unit MasterUnit @relation(fields: [unitId], references: [id], onDelete: Cascade)
+
+  @@index([date, shift])
+  @@index([unitId, date])
+  @@map("daily_unit_status_logs")
 }
 
 model MasterCostConfig {
