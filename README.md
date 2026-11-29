@@ -38,6 +38,10 @@ Open [http://localhost:3000/dashboard](http://localhost:3000/dashboard) after lo
 
 Akun supir dibuat dari **Master Driver** (username + password), bukan dari menu Users.
 
+## User documentation
+
+Full feature guide (Indonesian): **[docs/USER-GUIDE.md](docs/USER-GUIDE.md)**
+
 ## Project map
 
 | Path | Purpose |

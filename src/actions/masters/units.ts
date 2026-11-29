@@ -1,13 +1,15 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { AuditAction, Prisma, UnitStatus } from "@prisma/client";
+import { AuditAction, CommissioningStatus, Prisma, UnitStatus } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { setUnitDriver } from "@/lib/masters/assign-unit";
 import { requireSession } from "@/lib/auth/session";
 import { hasPermission } from "@/lib/auth/rbac";
-import { emptyToNull, type ActionResult } from "@/lib/actions/types";
+import { emptyToNull, optionalNumber, type ActionResult } from "@/lib/actions/types";
+
+const optAvgTon = z.preprocess(optionalNumber, z.number().min(0, "Rata-rata tonase >= 0").nullable());
 
 const unitSchema = z.object({
   unitNumber: z.string().min(1, "Nomor unit wajib"),
@@ -19,9 +21,13 @@ const unitSchema = z.object({
   status: z.nativeEnum(UnitStatus),
   currentKm: z.coerce.number().min(0).default(0),
   operationStartDate: z.string().optional().nullable(),
+  egiCode: z.string().optional().nullable(),
+  rfidTag: z.string().optional().nullable(),
+  commissioningStatus: z.nativeEnum(CommissioningStatus).default(CommissioningStatus.READY_IN_CHARGE),
+  defaultAverageTon: optAvgTon.optional().nullable(),
 });
 
-export type UnitInput = z.infer<typeof unitSchema>;
+export type UnitInput = z.input<typeof unitSchema>;
 
 function toJson(value: unknown): Prisma.InputJsonValue {
   return JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
@@ -38,7 +44,7 @@ async function assertMasterWrite() {
   return session;
 }
 
-function mapUnitData(data: UnitInput) {
+function mapUnitData(data: z.infer<typeof unitSchema>) {
   return {
     unitNumber: data.unitNumber.trim(),
     brandType: data.brandType.trim(),
@@ -50,6 +56,10 @@ function mapUnitData(data: UnitInput) {
     operationStartDate: data.operationStartDate
       ? new Date(data.operationStartDate)
       : null,
+    egiCode: emptyToNull(data.egiCode ?? null)?.trim() ?? null,
+    rfidTag: emptyToNull(data.rfidTag ?? null)?.trim() ?? null,
+    commissioningStatus: data.commissioningStatus,
+    defaultAverageTon: data.defaultAverageTon ?? null,
   };
 }
 

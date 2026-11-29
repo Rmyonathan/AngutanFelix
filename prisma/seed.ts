@@ -128,6 +128,41 @@ async function main() {
     });
   }
 
+  const defaultRoutes = [
+    {
+      code: "PTR",
+      name: "Pit to ROM (PTR)",
+      distanceKm: 20,
+      targetRitPerUnitDay: 4,
+      targetPayloadTon: 50,
+      useEgiAverageWeight: false,
+    },
+    {
+      code: "RTP",
+      name: "ROM to Port (RTP)",
+      distanceKm: 56,
+      targetRitPerUnitDay: 4,
+      targetPayloadTon: 50,
+      useEgiAverageWeight: false,
+    },
+    {
+      code: "PTP",
+      name: "Pit to Port (PTP)",
+      distanceKm: 78,
+      targetRitPerUnitDay: 2,
+      targetPayloadTon: 50,
+      useEgiAverageWeight: true,
+    },
+  ];
+
+  for (const r of defaultRoutes) {
+    await prisma.haulingRoute.upsert({
+      where: { code: r.code },
+      update: {},
+      create: r,
+    });
+  }
+
   console.log("Seed OK. Owner:", owner.email, "/ password123");
 }
 

@@ -63,6 +63,7 @@ export const NAV_ITEMS: NavItem[] = [
     permission: "masters:read",
     children: [
       { href: "/masters/units", label: "Master Unit" },
+      { href: "/masters/routes", label: "Master Rute Hauling" },
       { href: "/masters/drivers", label: "Master Driver" },
       { href: "/masters/customers", label: "Master Customer" },
     ],

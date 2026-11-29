@@ -121,6 +121,17 @@ enum InvTransactionType {
   OUT
 }
 
+enum CommissioningStatus {
+  READY_IN_CHARGE
+  PROCESS_COMMISSIONING
+  NOT_COMMISSIONED
+}
+
+enum HaulingShift {
+  DAY
+  NIGHT
+}
+
 // ─── Auth / RBAC ─────────────────────────────────────────────────────────────
 
 model User {
@@ -179,8 +190,12 @@ model MasterUnit {
   monthlyMaintenanceBudget Float?
   monthlyMovingCost        Float?
   allocatedTonasePerPeriod Float?
-  createdAt                DateTime   @default(now())
-  updatedAt                DateTime   @updatedAt
+  egiCode                  String?
+  rfidTag                  String?             @unique
+  commissioningStatus      CommissioningStatus @default(READY_IN_CHARGE)
+  defaultAverageTon        Float?
+  createdAt                DateTime            @default(now())
+  updatedAt                DateTime            @updatedAt
 
   defaultDriver    MasterDriver?      @relation("UnitDefaultDriver", fields: [defaultDriverId], references: [id], onDelete: SetNull)
   deliveryOrders   DeliveryOrder[]
@@ -256,6 +271,27 @@ model CustomerTrip {
 
   @@unique([customerId, name])
   @@map("customer_trips")
+}
+
+/// Rute hauling batubara (Site PKP): PTR, RTP, PTP
+model HaulingRoute {
+  id                  String    @id @default(cuid())
+  code                String    @unique
+  name                String
+  distanceKm          Float
+  targetRitPerUnitDay Int
+  targetPayloadTon    Float     @default(50)
+  useEgiAverageWeight Boolean   @default(false)
+  ratePerTon          Float     @default(0)
+  effectiveFrom       DateTime? @db.Date
+  effectiveTo         DateTime? @db.Date
+  isActive            Boolean   @default(true)
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  deliveryOrders DeliveryOrder[]
+
+  @@map("hauling_routes")
 }
 
 model MasterCostConfig {
@@ -389,6 +425,8 @@ model DeliveryOrder {
   driverId        String
   customerId      String?
   customerTripId  String?
+  routeId         String?
+  shift           HaulingShift?
   uangJalan       Float               @default(0)
   ratePerTon      Float               @default(0)
   driverPayMode   DoDriverPayMode     @default(PER_TON)
@@ -397,6 +435,13 @@ model DeliveryOrder {
   ticketNumber    String?             @unique
   /// Tonase dari tiket timbangan
   netto           Float?
+  grossWeight     Float?
+  tareWeight      Float?
+  netWeight       Float?
+  timeIn          DateTime?
+  timeOut         DateTime?
+  isEgiEstimated  Boolean             @default(false)
+  isLocked        Boolean             @default(false)
   kmHauling       Float?
   suratJalanPhoto String?
   invoiceId       String?
@@ -410,6 +455,7 @@ model DeliveryOrder {
   driver           MasterDriver      @relation(fields: [driverId], references: [id])
   customer         MasterCustomer?   @relation(fields: [customerId], references: [id], onDelete: SetNull)
   customerTrip     CustomerTrip?     @relation(fields: [customerTripId], references: [id], onDelete: SetNull)
+  route            HaulingRoute?     @relation(fields: [routeId], references: [id], onDelete: SetNull)
   invoice          Invoice?          @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
   createdBy        User?             @relation("DoCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
   fieldSubmission  FieldSubmission?
@@ -418,6 +464,7 @@ model DeliveryOrder {
   @@index([date])
   @@index([unitId, date])
   @@index([customerId, date])
+  @@index([routeId, date])
   @@index([status])
   @@map("delivery_orders")
 }

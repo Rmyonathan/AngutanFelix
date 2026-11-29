@@ -54,6 +54,10 @@ export default async function MastersUnitsPage() {
           : null,
         defaultDriverId: u.defaultDriverId,
         defaultDriverName: u.defaultDriver?.name ?? null,
+        egiCode: u.egiCode,
+        rfidTag: u.rfidTag,
+        commissioningStatus: u.commissioningStatus,
+        defaultAverageTon: u.defaultAverageTon,
       }))}
     />
   );

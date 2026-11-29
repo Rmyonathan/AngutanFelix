@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
-import { UnitStatus } from "@prisma/client";
+import { CommissioningStatus, UnitStatus } from "@prisma/client";
 import { Plus, Pencil, Trash2, UserRound } from "lucide-react";
 import {
   assignUnitDriver,
@@ -12,7 +12,7 @@ import {
 } from "@/actions/masters/units";
 import { Button } from "@/components/ui/button";
 import { Input, Label, Select } from "@/components/ui/input";
-import { DecimalInput, IntegerInput } from "@/components/ui/number-input";
+import { DecimalField, DecimalInput, IntegerInput } from "@/components/ui/number-input";
 import { FormDialog } from "@/components/masters/form-dialog";
 import { UnitStatusBadge } from "@/components/masters/status-badge";
 import { formatNumber } from "@/lib/utils";
@@ -29,6 +29,26 @@ export type UnitRow = {
   operationStartDate: string | null;
   defaultDriverId: string | null;
   defaultDriverName: string | null;
+  egiCode: string | null;
+  rfidTag: string | null;
+  commissioningStatus: CommissioningStatus;
+  defaultAverageTon: number | null;
+};
+
+type UnitForm = {
+  unitNumber: string;
+  brandType: string;
+  year: number;
+  licensePlate: string;
+  capacity: number;
+  defaultDriverId: string;
+  status: UnitStatus;
+  currentKm: number;
+  operationStartDate: string;
+  egiCode: string;
+  rfidTag: string;
+  commissioningStatus: CommissioningStatus;
+  defaultAverageTon: string;
 };
 
 type DriverOption = {
@@ -38,7 +58,13 @@ type DriverOption = {
   unitNumber: string | null;
 };
 
-const emptyForm = (): UnitInput => ({
+const COMMISSIONING_LABELS: Record<CommissioningStatus, string> = {
+  READY_IN_CHARGE: "Ready in Charge",
+  PROCESS_COMMISSIONING: "Process Commissioning",
+  NOT_COMMISSIONED: "Not Commissioned",
+};
+
+const emptyForm = (): UnitForm => ({
   unitNumber: "",
   brandType: "",
   year: new Date().getFullYear(),
@@ -48,6 +74,10 @@ const emptyForm = (): UnitInput => ({
   status: UnitStatus.STANDBY,
   currentKm: 0,
   operationStartDate: "",
+  egiCode: "",
+  rfidTag: "",
+  commissioningStatus: CommissioningStatus.READY_IN_CHARGE,
+  defaultAverageTon: "",
 });
 
 export function UnitsClient({
@@ -61,7 +91,7 @@ export function UnitsClient({
 }) {
   const [open, setOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [form, setForm] = useState<UnitInput>(emptyForm());
+  const [form, setForm] = useState<UnitForm>(emptyForm());
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const [assigning, setAssigning] = useState<UnitRow | null>(null);
@@ -114,6 +144,11 @@ export function UnitsClient({
       status: row.status,
       currentKm: row.currentKm,
       operationStartDate: row.operationStartDate ?? "",
+      egiCode: row.egiCode ?? "",
+      rfidTag: row.rfidTag ?? "",
+      commissioningStatus: row.commissioningStatus,
+      defaultAverageTon:
+        row.defaultAverageTon != null ? String(row.defaultAverageTon) : "",
     });
     setError(null);
     setOpen(true);
@@ -123,9 +158,12 @@ export function UnitsClient({
     e.preventDefault();
     setError(null);
     startTransition(async () => {
-      const payload = {
+      const payload: UnitInput = {
         ...form,
         defaultDriverId: form.defaultDriverId || null,
+        egiCode: form.egiCode || null,
+        rfidTag: form.rfidTag || null,
+        defaultAverageTon: form.defaultAverageTon || null,
       };
       const res = editingId
         ? await updateUnit(editingId, payload)
@@ -174,9 +212,11 @@ export function UnitsClient({
             <tr className="border-b border-neutral-200 text-xs uppercase tracking-wide text-neutral-500">
               <th className="px-3 py-2.5">Unit</th>
               <th className="px-3 py-2.5">Merk/Type</th>
+              <th className="px-3 py-2.5">EGI / RFID</th>
               <th className="px-3 py-2.5">Polisi</th>
               <th className="px-3 py-2.5">Kapasitas</th>
               <th className="px-3 py-2.5">Status</th>
+              <th className="px-3 py-2.5">Commissioning</th>
               <th className="px-3 py-2.5">Driver</th>
               <th className="px-3 py-2.5">KM</th>
               {canWrite && <th className="px-3 py-2.5 text-right">Aksi</th>}
@@ -185,7 +225,7 @@ export function UnitsClient({
           <tbody>
             {sorted.length === 0 ? (
               <tr>
-                <td colSpan={8} className="px-3 py-10 text-center text-neutral-400">
+                <td colSpan={10} className="px-3 py-10 text-center text-neutral-400">
                   Belum ada unit. Tambahkan armada pertama.
                 </td>
               </tr>
@@ -196,12 +236,26 @@ export function UnitsClient({
                   <td className="px-3 py-2.5">
                     {row.brandType} ({row.year})
                   </td>
+                  <td className="px-3 py-2.5 text-xs text-neutral-600">
+                    <div>{row.egiCode ?? "—"}</div>
+                    {row.rfidTag && (
+                      <div className="text-[11px] text-neutral-400">RFID: {row.rfidTag}</div>
+                    )}
+                    {row.defaultAverageTon != null && (
+                      <div className="text-[11px] text-neutral-400">
+                        Avg: {formatNumber(row.defaultAverageTon, 2)} t
+                      </div>
+                    )}
+                  </td>
                   <td className="px-3 py-2.5">{row.licensePlate}</td>
                   <td className="px-3 py-2.5 tabular-nums">
                     {formatNumber(row.capacity, 1)} t
                   </td>
                   <td className="px-3 py-2.5">
                     <UnitStatusBadge status={row.status} />
+                  </td>
+                  <td className="px-3 py-2.5 text-xs text-neutral-700">
+                    {COMMISSIONING_LABELS[row.commissioningStatus]}
                   </td>
                   <td className="px-3 py-2.5 text-neutral-600">
                     <div className="flex items-center gap-2">
@@ -375,6 +429,51 @@ export function UnitsClient({
               value={form.operationStartDate ?? ""}
               onChange={(e) =>
                 setForm({ ...form, operationStartDate: e.target.value })
+              }
+            />
+          </div>
+          <div>
+            <Label>Kode EGI</Label>
+            <Input
+              placeholder="mis. Hanvan, Shacman"
+              value={form.egiCode}
+              onChange={(e) => setForm({ ...form, egiCode: e.target.value })}
+            />
+          </div>
+          <div>
+            <Label>RFID Tag</Label>
+            <Input
+              placeholder="Nomor RFID"
+              value={form.rfidTag}
+              onChange={(e) => setForm({ ...form, rfidTag: e.target.value })}
+            />
+          </div>
+          <div>
+            <Label>Status Commissioning</Label>
+            <Select
+              value={form.commissioningStatus}
+              onChange={(e) =>
+                setForm({
+                  ...form,
+                  commissioningStatus: e.target.value as CommissioningStatus,
+                })
+              }
+            >
+              {Object.values(CommissioningStatus).map((s) => (
+                <option key={s} value={s}>
+                  {COMMISSIONING_LABELS[s]}
+                </option>
+              ))}
+            </Select>
+          </div>
+          <div>
+            <Label>Rata-rata Tonase EGI (ton)</Label>
+            <DecimalField
+              decimals={2}
+              placeholder="Opsional (untuk rute PTP)"
+              value={form.defaultAverageTon}
+              onChange={(defaultAverageTon) =>
+                setForm({ ...form, defaultAverageTon })
               }
             />
           </div>
