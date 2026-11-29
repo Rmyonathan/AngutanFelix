@@ -2,6 +2,11 @@
 
 import { useMemo, useState, useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import {
+  BreakdownActivity,
+  BreakdownCategory,
+  BreakdownComponent,
+} from "@prisma/client";
 import { Plus, Pencil, Trash2 } from "lucide-react";
 import {
   createBreakdown,
@@ -29,7 +34,36 @@ export type BreakdownRow = {
   endTime: string | null;
   downtimeHours: number | null;
   maintenanceCost: number;
+  component: BreakdownComponent | null;
+  bdCategory: BreakdownCategory | null;
+  activityType: BreakdownActivity | null;
+  location: string | null;
+  tyrePosition: string | null;
   partsUsed: { name: string; qty: number; totalPrice: number }[];
+};
+
+const COMPONENT_LABELS: Record<BreakdownComponent, string> = {
+  ENGINE: "Engine",
+  CABIN_FRAME: "Cabin & Frame",
+  WHEEL_TYRE: "Wheel & Tyre",
+  TRANSMISSION: "Transmission",
+  HYDRAULIC: "Hydraulic",
+  ELECTRICAL: "Electrical",
+  OTHER: "Lainnya",
+};
+
+const CATEGORY_LABELS: Record<BreakdownCategory, string> = {
+  SCHEDULE: "Schedule",
+  UNSCHEDULE: "Unschedule",
+  ACCIDENT: "Accident",
+  INVALID: "Invalid",
+};
+
+const ACTIVITY_LABELS: Record<BreakdownActivity, string> = {
+  PM: "PM",
+  PREDICTIVE: "Predictive",
+  MIDLIFE: "Midlife",
+  CORRECTIVE: "Corrective",
 };
 
 type UnitOption = { id: string; unitNumber: string };
@@ -59,6 +93,11 @@ function emptyForm(unitId = ""): Omit<BreakdownInput, "parts"> {
     endTime: "",
     downtimeHours: "",
     maintenanceCost: 0,
+    component: null,
+    bdCategory: null,
+    activityType: null,
+    location: "",
+    tyrePosition: "",
   };
 }
 
@@ -146,11 +185,50 @@ export function BreakdownClient({
       endTime: row.endTime ? toDatetimeLocal(row.endTime) : "",
       downtimeHours: row.downtimeHours ?? ("" as const),
       maintenanceCost: row.maintenanceCost,
+      component: row.component,
+      bdCategory: row.bdCategory,
+      activityType: row.activityType,
+      location: row.location ?? "",
+      tyrePosition: row.tyrePosition ?? "",
     });
     setPartLines([]);
     setError(null);
     setOpen(true);
   }
+
+  const paretoComponents = useMemo(() => {
+    const map = new Map<string, { label: string; hours: number; count: number }>();
+    for (const r of rows) {
+      const key = r.component ?? "__NULL__";
+      const label = r.component ? COMPONENT_LABELS[r.component] : "Belum Diklasifikasi";
+      const cur = map.get(key) ?? { label, hours: 0, count: 0 };
+      cur.hours += r.downtimeHours ?? 0;
+      cur.count += 1;
+      map.set(key, cur);
+    }
+    return Array.from(map.values()).sort((a, b) => b.hours - a.hours);
+  }, [rows]);
+
+  const categoryBreakdown = useMemo(() => {
+    const keys: (BreakdownCategory | "__NULL__")[] = [
+      BreakdownCategory.SCHEDULE,
+      BreakdownCategory.UNSCHEDULE,
+      BreakdownCategory.ACCIDENT,
+      BreakdownCategory.INVALID,
+      "__NULL__",
+    ];
+    const map = new Map<string, number>();
+    for (const k of keys) map.set(k, 0);
+    for (const r of rows) {
+      const k = r.bdCategory ?? "__NULL__";
+      map.set(k, (map.get(k) ?? 0) + (r.downtimeHours ?? 0));
+    }
+    return keys.map((k) => ({
+      key: k,
+      label: k === "__NULL__" ? "Belum Diklasifikasi" : CATEGORY_LABELS[k],
+      hours: map.get(k) ?? 0,
+    }));
+  }, [rows]);
 
   function addPartLine() {
     const first = parts.find((p) => p.stock > 0) ?? parts[0];
@@ -272,6 +350,61 @@ export function BreakdownClient({
         </div>
       </div>
 
+      <section className="grid gap-4 lg:grid-cols-2">
+        <div className="rounded-xl border border-neutral-200 bg-white p-4">
+          <h2 className="mb-3 text-sm font-semibold text-neutral-900">
+            Pareto Breakdown per Komponen
+          </h2>
+          {paretoComponents.length === 0 ? (
+            <p className="text-xs text-neutral-400">Belum ada data breakdown.</p>
+          ) : (
+            <div className="space-y-2">
+              {paretoComponents.map((item) => {
+                const maxH = Math.max(paretoComponents[0]?.hours ?? 1, 1);
+                const pct = Math.min(100, Math.round((item.hours / maxH) * 100));
+                return (
+                  <div key={item.label} className="space-y-1 text-xs">
+                    <div className="flex justify-between">
+                      <span className="font-medium text-neutral-800">
+                        {item.label} ({item.count}×)
+                      </span>
+                      <span className="tabular-nums text-neutral-600">
+                        {formatNumber(item.hours, 1)} jam
+                      </span>
+                    </div>
+                    <div className="h-2 w-full overflow-hidden rounded-full bg-neutral-100">
+                      <div
+                        className="h-full rounded-full bg-neutral-900"
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        <div className="rounded-xl border border-neutral-200 bg-white p-4">
+          <h2 className="mb-3 text-sm font-semibold text-neutral-900">
+            Time Breakdown per Kategori
+          </h2>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {categoryBreakdown.map((cat) => (
+              <div
+                key={cat.key}
+                className="flex items-center justify-between rounded-lg border border-neutral-100 bg-neutral-50 px-3 py-2 text-xs"
+              >
+                <span className="font-medium text-neutral-700">{cat.label}</span>
+                <span className="font-semibold tabular-nums text-neutral-900">
+                  {formatNumber(cat.hours, 1)} jam
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
       <section className="overflow-x-auto rounded-xl border border-neutral-200 bg-white">
         <table className="w-full min-w-[800px] text-left text-sm">
           <thead>
@@ -305,8 +438,20 @@ export function BreakdownClient({
                 >
                   <td className="px-4 py-2.5 whitespace-nowrap">{row.date}</td>
                   <td className="px-4 py-2.5 font-medium">{row.unitNumber}</td>
-                  <td className="max-w-[200px] px-4 py-2.5">
+                  <td className="max-w-[220px] px-4 py-2.5">
                     <span className="line-clamp-2">{row.issueDescription}</span>
+                    {(row.component || row.bdCategory || row.location) && (
+                      <span className="mt-0.5 block text-[11px] text-neutral-500">
+                        {[
+                          row.component ? COMPONENT_LABELS[row.component] : null,
+                          row.bdCategory ? CATEGORY_LABELS[row.bdCategory] : null,
+                          row.location,
+                          row.tyrePosition ? `Ban: ${row.tyrePosition}` : null,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </span>
+                    )}
                     {isBreakdownActive(row) && (
                       <span className="mt-0.5 block text-[10px] font-medium uppercase tracking-wide text-red-600">
                         🔴 Sedang breakdown
@@ -414,6 +559,83 @@ export function BreakdownClient({
               }
             />
           </div>
+          <div>
+            <Label>Komponen</Label>
+            <Select
+              value={form.component ?? ""}
+              onChange={(e) =>
+                setForm({
+                  ...form,
+                  component: (e.target.value || null) as BreakdownComponent | null,
+                })
+              }
+            >
+              <option value="">— Pilih Komponen —</option>
+              {Object.values(BreakdownComponent).map((c) => (
+                <option key={c} value={c}>
+                  {COMPONENT_LABELS[c]}
+                </option>
+              ))}
+            </Select>
+          </div>
+          <div>
+            <Label>Kategori BD</Label>
+            <Select
+              value={form.bdCategory ?? ""}
+              onChange={(e) =>
+                setForm({
+                  ...form,
+                  bdCategory: (e.target.value || null) as BreakdownCategory | null,
+                })
+              }
+            >
+              <option value="">— Pilih Kategori —</option>
+              {Object.values(BreakdownCategory).map((c) => (
+                <option key={c} value={c}>
+                  {CATEGORY_LABELS[c]}
+                </option>
+              ))}
+            </Select>
+          </div>
+          <div>
+            <Label>Aktivitas</Label>
+            <Select
+              value={form.activityType ?? ""}
+              onChange={(e) =>
+                setForm({
+                  ...form,
+                  activityType: (e.target.value || null) as BreakdownActivity | null,
+                })
+              }
+            >
+              <option value="">— Pilih Aktivitas —</option>
+              {Object.values(BreakdownActivity).map((a) => (
+                <option key={a} value={a}>
+                  {ACTIVITY_LABELS[a]}
+                </option>
+              ))}
+            </Select>
+          </div>
+          <div>
+            <Label>Lokasi</Label>
+            <Input
+              placeholder="mis. PIT, ROM, PORT, WORKSHOP, KM 12"
+              value={form.location ?? ""}
+              onChange={(e) => setForm({ ...form, location: e.target.value })}
+            />
+          </div>
+          {form.component === BreakdownComponent.WHEEL_TYRE && (
+            <div className="sm:col-span-2 rounded-lg border border-amber-200 bg-amber-50 p-3">
+              <Label>Posisi Ban (Wheel &amp; Tyre)</Label>
+              <Input
+                placeholder="mis. Poss 10 / Front Left / Rear Outer"
+                value={form.tyrePosition ?? ""}
+                onChange={(e) =>
+                  setForm({ ...form, tyrePosition: e.target.value })
+                }
+              />
+            </div>
+          )}
           <div>
             <Label>Mulai</Label>
             <Input

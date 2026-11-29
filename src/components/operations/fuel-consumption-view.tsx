@@ -1,9 +1,18 @@
 "use client";
 
+import { useState, useTransition } from "react";
 import Link from "next/link";
-import { Download } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { Download, Pencil, Plus, Trash2 } from "lucide-react";
+import {
+  deleteFuelStockLog,
+  upsertFuelStockLog,
+  type FuelStockInput,
+} from "@/actions/fuel-stock";
 import { Button } from "@/components/ui/button";
 import { Input, Label, Select } from "@/components/ui/input";
+import { DecimalInput, MoneyInput } from "@/components/ui/number-input";
+import { FormDialog } from "@/components/masters/form-dialog";
 import type {
   FuelConsumptionData,
   FuelStatus,
@@ -11,7 +20,35 @@ import type {
 } from "@/lib/operations/fuel-consumption";
 import { downloadCsv, toCsv } from "@/lib/reports/csv";
 import { addMonths, monthEnd, monthStart } from "@/lib/dates";
-import { formatNumber, formatRupiah } from "@/lib/utils";
+import { cn, formatNumber, formatRupiah } from "@/lib/utils";
+
+export type FuelStockLogRow = {
+  id: string;
+  date: string;
+  openingStock: number;
+  deliveryIn: number;
+  totalizerStart: number | null;
+  totalizerEnd: number | null;
+  fuelOutDtHauling: number;
+  fuelOutLv: number;
+  fuelOutGenset: number;
+  fuelOutRunningUnit: number;
+  borrowedMtp: number;
+  closingStock: number;
+  fuelPricePerLiter: number;
+  notes: string | null;
+};
+
+export type FtSummary = {
+  totalFuelOut: number;
+  totalDtHauling: number;
+  totalDeliveryIn: number;
+  latestClosingStock: number;
+  dtKm: number;
+  dtRitase: number;
+  burnLPerKm: number;
+  burnLPerRit: number;
+};
 
 const STATUS: Record<FuelStatus, { label: string; cls: string; hint: string }> = {
   BOROS: {
@@ -35,10 +72,17 @@ const STATUS: Record<FuelStatus, { label: string; cls: string; hint: string }> =
 export function FuelConsumptionView({
   data,
   today,
+  canWriteStock,
+  ftSummary,
+  stockLogs,
 }: {
   data: FuelConsumptionData;
   today: string;
+  canWriteStock: boolean;
+  ftSummary: FtSummary;
+  stockLogs: FuelStockLogRow[];
 }) {
+  const [tab, setTab] = useState<"units" | "ft">("units");
   const { fleet } = data;
   const lastMonth = addMonths(monthStart(today), -1);
   const href = (patch: Record<string, string | null>) => {
@@ -87,10 +131,38 @@ export function FuelConsumptionView({
             <b>Boros</b>.
           </p>
         </div>
-        <Button type="button" variant="outline" onClick={exportCsv} disabled={data.units.length === 0}>
-          <Download className="mr-1.5 h-4 w-4" />
-          Export Excel (CSV)
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-lg border border-neutral-200 bg-white p-1">
+            <button
+              type="button"
+              onClick={() => setTab("units")}
+              className={cn(
+                "rounded-md px-3 py-1.5 text-xs font-medium transition-colors",
+                tab === "units"
+                  ? "bg-neutral-900 text-white"
+                  : "text-neutral-600 hover:text-neutral-900"
+              )}
+            >
+              Konsumsi per Unit
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab("ft")}
+              className={cn(
+                "rounded-md px-3 py-1.5 text-xs font-medium transition-colors",
+                tab === "ft"
+                  ? "bg-neutral-900 text-white"
+                  : "text-neutral-600 hover:text-neutral-900"
+              )}
+            >
+              Stok Fuel Truck (FT) &amp; Rasio
+            </button>
+          </div>
+          <Button type="button" variant="outline" onClick={exportCsv} disabled={data.units.length === 0}>
+            <Download className="mr-1.5 h-4 w-4" />
+            Export Excel (CSV)
+          </Button>
+        </div>
       </header>
 
       <form
@@ -141,7 +213,16 @@ export function FuelConsumptionView({
         </div>
       </form>
 
-      <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+      {tab === "ft" ? (
+        <FuelTruckStockPanel
+          today={today}
+          canWrite={canWriteStock}
+          ftSummary={ftSummary}
+          stockLogs={stockLogs}
+        />
+      ) : (
+        <>
+          <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
         <Stat title="Total Solar" value={`${formatNumber(fleet.liters, 0)} L`} sub={formatRupiah(fleet.solarCost)} />
         <Stat title="Harga rata-rata" value={`${formatRupiah(fleet.pricePerLiter)}/L`} sub="dari nota berliter" />
         <Stat
@@ -253,6 +334,8 @@ export function FuelConsumptionView({
         Agar akurat: isi <b>liter</b> saat verifikasi nota solar dan <b>KM hauling</b> saat verifikasi
         timbangan. Kolom Status menandai unit yang datanya belum lengkap.
       </p>
+        </>
+      )}
     </div>
   );
 }
@@ -345,4 +428,371 @@ function Stat({ title, value, sub }: { title: string; value: string; sub?: strin
 function round(n: number, digits: number) {
   const f = 10 ** digits;
   return Math.round(n * f) / f;
+}
+
+type FtFormState = {
+  id: string | null;
+  date: string;
+  openingStock: number;
+  deliveryIn: number;
+  totalizerStart: string;
+  totalizerEnd: string;
+  fuelOutDtHauling: number;
+  fuelOutLv: number;
+  fuelOutGenset: number;
+  fuelOutRunningUnit: number;
+  borrowedMtp: number;
+  fuelPricePerLiter: number;
+  notes: string;
+};
+
+function FuelTruckStockPanel({
+  today,
+  canWrite,
+  ftSummary,
+  stockLogs,
+}: {
+  today: string;
+  canWrite: boolean;
+  ftSummary: FtSummary;
+  stockLogs: FuelStockLogRow[];
+}) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+
+  const emptyFtForm = (): FtFormState => ({
+    id: null,
+    date: today,
+    openingStock: stockLogs[0]?.closingStock ?? 0,
+    deliveryIn: 0,
+    totalizerStart: "",
+    totalizerEnd: "",
+    fuelOutDtHauling: 0,
+    fuelOutLv: 0,
+    fuelOutGenset: 0,
+    fuelOutRunningUnit: 0,
+    borrowedMtp: 0,
+    fuelPricePerLiter: stockLogs[0]?.fuelPricePerLiter ?? 0,
+    notes: "",
+  });
+
+  const [form, setForm] = useState<FtFormState>(emptyFtForm);
+
+  function openCreate() {
+    setForm(emptyFtForm());
+    setError(null);
+    setOpen(true);
+  }
+
+  function openEdit(row: FuelStockLogRow) {
+    setForm({
+      id: row.id,
+      date: row.date,
+      openingStock: row.openingStock,
+      deliveryIn: row.deliveryIn,
+      totalizerStart: row.totalizerStart != null ? String(row.totalizerStart) : "",
+      totalizerEnd: row.totalizerEnd != null ? String(row.totalizerEnd) : "",
+      fuelOutDtHauling: row.fuelOutDtHauling,
+      fuelOutLv: row.fuelOutLv,
+      fuelOutGenset: row.fuelOutGenset,
+      fuelOutRunningUnit: row.fuelOutRunningUnit,
+      borrowedMtp: row.borrowedMtp,
+      fuelPricePerLiter: row.fuelPricePerLiter,
+      notes: row.notes ?? "",
+    });
+    setError(null);
+    setOpen(true);
+  }
+
+  function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    startTransition(async () => {
+      const payload: FuelStockInput = {
+        id: form.id,
+        date: form.date,
+        openingStock: form.openingStock,
+        deliveryIn: form.deliveryIn,
+        totalizerStart: form.totalizerStart || null,
+        totalizerEnd: form.totalizerEnd || null,
+        fuelOutDtHauling: form.fuelOutDtHauling,
+        fuelOutLv: form.fuelOutLv,
+        fuelOutGenset: form.fuelOutGenset,
+        fuelOutRunningUnit: form.fuelOutRunningUnit,
+        borrowedMtp: form.borrowedMtp,
+        fuelPricePerLiter: form.fuelPricePerLiter,
+        notes: form.notes || null,
+      };
+      const res = await upsertFuelStockLog(payload);
+      if (!res.success) {
+        setError(res.error);
+        return;
+      }
+      setOpen(false);
+      router.refresh();
+    });
+  }
+
+  function onDelete(id: string, date: string) {
+    if (!confirm(`Hapus log stok FT tanggal ${date}?`)) return;
+    startTransition(async () => {
+      const res = await deleteFuelStockLog(id);
+      if (!res.success) alert(res.error);
+      else router.refresh();
+    });
+  }
+
+  const previewClosing =
+    form.openingStock +
+    form.deliveryIn -
+    (form.fuelOutDtHauling +
+      form.fuelOutLv +
+      form.fuelOutGenset +
+      form.fuelOutRunningUnit) +
+    form.borrowedMtp;
+
+  return (
+    <div className="space-y-6">
+      <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        <Stat
+          title="Total Fuel Keluar"
+          value={`${formatNumber(ftSummary.totalFuelOut, 0)} L`}
+          sub="DT + LV + Genset + Running"
+        />
+        <Stat
+          title="Fuel DT Hauling"
+          value={`${formatNumber(ftSummary.totalDtHauling, 0)} L`}
+          sub={`${ftSummary.dtRitase} rit · ${formatNumber(ftSummary.dtKm, 0)} km`}
+        />
+        <Stat
+          title="Delivery Masuk"
+          value={`${formatNumber(ftSummary.totalDeliveryIn, 0)} L`}
+        />
+        <Stat
+          title="Sisa Stok FT Terakhir"
+          value={`${formatNumber(ftSummary.latestClosingStock, 0)} L`}
+        />
+        <Stat
+          title="Fuel Burn Ratio DT"
+          value={`${formatNumber(ftSummary.burnLPerKm, 2)} L/km`}
+          sub={`${formatNumber(ftSummary.burnLPerRit, 1)} L/rit`}
+        />
+      </section>
+
+      <section className="overflow-x-auto rounded-xl border border-neutral-200 bg-white">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-200 px-4 py-3">
+          <div>
+            <h2 className="text-sm font-semibold">Log Harian Stok Fuel Truck (FT)</h2>
+            <p className="text-xs text-neutral-400">
+              Closing = Opening + Delivery - (DT + LV + Genset + Running) + Pinjam MTP
+            </p>
+          </div>
+          {canWrite && (
+            <Button type="button" size="sm" onClick={openCreate}>
+              <Plus className="mr-1.5 h-4 w-4" />
+              Catat Stok FT
+            </Button>
+          )}
+        </div>
+        <table className="w-full min-w-[1000px] text-left text-sm">
+          <thead className="border-b border-neutral-100 text-[10px] uppercase tracking-wide text-neutral-500">
+            <tr>
+              <th className="px-3 py-2">Tanggal</th>
+              <th className="px-3 py-2 text-right">Opening</th>
+              <th className="px-3 py-2 text-right">Delivery</th>
+              <th className="px-3 py-2 text-right">DT Hauling</th>
+              <th className="px-3 py-2 text-right">LV</th>
+              <th className="px-3 py-2 text-right">Genset</th>
+              <th className="px-3 py-2 text-right">Running</th>
+              <th className="px-3 py-2 text-right">MTP</th>
+              <th className="px-3 py-2 text-right">Closing</th>
+              <th className="px-3 py-2 text-right">Rp/L</th>
+              {canWrite && <th className="px-3 py-2 text-right">Aksi</th>}
+            </tr>
+          </thead>
+          <tbody>
+            {stockLogs.length === 0 ? (
+              <tr>
+                <td
+                  colSpan={canWrite ? 11 : 10}
+                  className="px-4 py-10 text-center text-neutral-400"
+                >
+                  Belum ada log stok Fuel Truck di periode ini.
+                </td>
+              </tr>
+            ) : (
+              stockLogs.map((row) => (
+                <tr key={row.id} className="border-b border-neutral-50 hover:bg-neutral-50">
+                  <td className="whitespace-nowrap px-3 py-2 font-medium">{row.date}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{formatNumber(row.openingStock, 0)}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{formatNumber(row.deliveryIn, 0)}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{formatNumber(row.fuelOutDtHauling, 0)}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{formatNumber(row.fuelOutLv, 0)}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{formatNumber(row.fuelOutGenset, 0)}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{formatNumber(row.fuelOutRunningUnit, 0)}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{formatNumber(row.borrowedMtp, 0)}</td>
+                  <td className="px-3 py-2 text-right font-semibold tabular-nums">{formatNumber(row.closingStock, 0)}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">
+                    {row.fuelPricePerLiter > 0 ? formatRupiah(row.fuelPricePerLiter) : "—"}
+                  </td>
+                  {canWrite && (
+                    <td className="px-3 py-2 text-right whitespace-nowrap">
+                      <Button type="button" variant="ghost" size="sm" onClick={() => openEdit(row)}>
+                        <Pencil className="h-3.5 w-3.5" />
+                      </Button>
+                      <Button type="button" variant="ghost" size="sm" onClick={() => onDelete(row.id, row.date)}>
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    </td>
+                  )}
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </section>
+
+      <FormDialog
+        open={open}
+        title={form.id ? `Edit Stok FT — ${form.date}` : "Catat Stok Fuel Truck (FT)"}
+        onClose={() => setOpen(false)}
+        wide
+      >
+        <form onSubmit={submit} className="grid gap-3 sm:grid-cols-2">
+          <div>
+            <Label>Tanggal</Label>
+            <Input
+              type="date"
+              required
+              value={form.date}
+              onChange={(e) => setForm({ ...form, date: e.target.value })}
+            />
+          </div>
+          <div>
+            <Label>Harga Solar / Liter (Rp)</Label>
+            <MoneyInput
+              allowZero
+              value={form.fuelPricePerLiter}
+              onChange={(fuelPricePerLiter) =>
+                setForm({ ...form, fuelPricePerLiter })
+              }
+            />
+          </div>
+          <div>
+            <Label>Opening Stock (L)</Label>
+            <DecimalInput
+              required
+              decimals={1}
+              value={form.openingStock}
+              onChange={(openingStock) => setForm({ ...form, openingStock })}
+            />
+          </div>
+          <div>
+            <Label>Delivery Masuk (L)</Label>
+            <DecimalInput
+              decimals={1}
+              value={form.deliveryIn}
+              onChange={(deliveryIn) => setForm({ ...form, deliveryIn })}
+            />
+          </div>
+          <div>
+            <Label>Totalizer Awal</Label>
+            <Input
+              type="number"
+              step="0.1"
+              placeholder="Opsional"
+              value={form.totalizerStart}
+              onChange={(e) =>
+                setForm({ ...form, totalizerStart: e.target.value })
+              }
+            />
+          </div>
+          <div>
+            <Label>Totalizer Akhir</Label>
+            <Input
+              type="number"
+              step="0.1"
+              placeholder="Opsional"
+              value={form.totalizerEnd}
+              onChange={(e) =>
+                setForm({ ...form, totalizerEnd: e.target.value })
+              }
+            />
+          </div>
+          <div>
+            <Label>Keluar DT Hauling (L)</Label>
+            <DecimalInput
+              decimals={1}
+              value={form.fuelOutDtHauling}
+              onChange={(fuelOutDtHauling) =>
+                setForm({ ...form, fuelOutDtHauling })
+              }
+            />
+          </div>
+          <div>
+            <Label>Keluar LV (L)</Label>
+            <DecimalInput
+              decimals={1}
+              value={form.fuelOutLv}
+              onChange={(fuelOutLv) => setForm({ ...form, fuelOutLv })}
+            />
+          </div>
+          <div>
+            <Label>Keluar Genset (L)</Label>
+            <DecimalInput
+              decimals={1}
+              value={form.fuelOutGenset}
+              onChange={(fuelOutGenset) => setForm({ ...form, fuelOutGenset })}
+            />
+          </div>
+          <div>
+            <Label>Keluar Running Unit (L)</Label>
+            <DecimalInput
+              decimals={1}
+              value={form.fuelOutRunningUnit}
+              onChange={(fuelOutRunningUnit) =>
+                setForm({ ...form, fuelOutRunningUnit })
+              }
+            />
+          </div>
+          <div>
+            <Label>Pinjam MTP (L)</Label>
+            <DecimalInput
+              decimals={1}
+              value={form.borrowedMtp}
+              onChange={(borrowedMtp) => setForm({ ...form, borrowedMtp })}
+            />
+          </div>
+          <div>
+            <Label>Estimasi Closing Stock</Label>
+            <p className="flex h-9 items-center rounded-md border border-neutral-200 bg-neutral-50 px-3 text-sm font-semibold tabular-nums">
+              {formatNumber(previewClosing, 1)} L
+            </p>
+          </div>
+          <div className="sm:col-span-2">
+            <Label>Catatan</Label>
+            <Input
+              placeholder="Opsional"
+              value={form.notes}
+              onChange={(e) => setForm({ ...form, notes: e.target.value })}
+            />
+          </div>
+
+          {error && (
+            <p className="text-sm text-red-600 sm:col-span-2">{error}</p>
+          )}
+          <div className="flex justify-end gap-2 sm:col-span-2">
+            <Button type="button" variant="outline" onClick={() => setOpen(false)}>
+              Batal
+            </Button>
+            <Button type="submit" disabled={pending}>
+              {pending ? "Menyimpan…" : "Simpan"}
+            </Button>
+          </div>
+        </form>
+      </FormDialog>
+    </div>
+  );
 }

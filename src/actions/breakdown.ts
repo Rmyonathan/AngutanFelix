@@ -3,6 +3,9 @@
 import { revalidatePath } from "next/cache";
 import {
   AuditAction,
+  BreakdownActivity,
+  BreakdownCategory,
+  BreakdownComponent,
   InvTransactionType,
   JournalCategory,
   JournalEntryType,
@@ -14,7 +17,7 @@ import { requireSession } from "@/lib/auth/session";
 import { hasPermission } from "@/lib/auth/rbac";
 import { parseDateOnly, parseWibDateTime } from "@/lib/dates";
 import { syncUnitBreakdownStatus } from "@/lib/breakdown/unit-status";
-import type { ActionResult } from "@/lib/actions/types";
+import { emptyToNull, type ActionResult } from "@/lib/actions/types";
 
 const partUseSchema = z.object({
   partId: z.string().min(1),
@@ -30,6 +33,11 @@ const breakdownSchema = z.object({
   downtimeHours: z.union([z.coerce.number(), z.literal("")]).optional().nullable(),
   /// Biaya bayar luar (kas). Barang gudang lewat `parts`.
   maintenanceCost: z.coerce.number().min(0).default(0),
+  component: z.nativeEnum(BreakdownComponent).optional().nullable(),
+  bdCategory: z.nativeEnum(BreakdownCategory).optional().nullable(),
+  activityType: z.nativeEnum(BreakdownActivity).optional().nullable(),
+  location: z.string().optional().nullable(),
+  tyrePosition: z.string().optional().nullable(),
   parts: z.array(partUseSchema).optional().default([]),
 });
 
@@ -91,6 +99,11 @@ function mapData(raw: BreakdownInput) {
     endTime,
     downtimeHours: calcDowntimeHours(startTime, endTime, manual),
     maintenanceCost: raw.maintenanceCost ?? 0,
+    component: raw.component ?? null,
+    bdCategory: raw.bdCategory ?? null,
+    activityType: raw.activityType ?? null,
+    location: emptyToNull(raw.location ?? null)?.trim() ?? null,
+    tyrePosition: emptyToNull(raw.tyrePosition ?? null)?.trim() ?? null,
   };
 }
 

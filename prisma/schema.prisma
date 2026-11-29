@@ -149,6 +149,36 @@ enum LossOwner {
   INTERNAL
 }
 
+enum BreakdownComponent {
+  ENGINE
+  CABIN_FRAME
+  WHEEL_TYRE
+  TRANSMISSION
+  HYDRAULIC
+  ELECTRICAL
+  OTHER
+}
+
+enum BreakdownCategory {
+  SCHEDULE
+  UNSCHEDULE
+  ACCIDENT
+  INVALID
+}
+
+enum BreakdownActivity {
+  PM
+  PREDICTIVE
+  MIDLIFE
+  CORRECTIVE
+}
+
+enum PicaStatus {
+  OPEN
+  MONITOR
+  CLOSE
+}
+
 // ─── Auth / RBAC ─────────────────────────────────────────────────────────────
 
 model User {
@@ -618,23 +648,68 @@ model InvoicePayment {
 }
 
 model BreakdownHistory {
-  id               String    @id @default(cuid())
+  id               String              @id @default(cuid())
   unitId           String
-  date             DateTime  @db.Date
+  date             DateTime            @db.Date
   issueDescription String
   startTime        DateTime
   endTime          DateTime?
   downtimeHours    Float?
   /// Biaya bayar luar (bengkel/jasa) → kas BIAYA_BREAKDOWN. Barang gudang = InventoryTransaction OUT.
-  maintenanceCost  Float     @default(0)
-  createdAt        DateTime  @default(now())
-  updatedAt        DateTime  @updatedAt
+  maintenanceCost  Float               @default(0)
+  component        BreakdownComponent?
+  bdCategory       BreakdownCategory?
+  activityType     BreakdownActivity?
+  location         String?
+  tyrePosition     String?
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
 
   unit                   MasterUnit             @relation(fields: [unitId], references: [id])
   inventoryTransactions  InventoryTransaction[]
 
   @@index([unitId, date])
   @@map("breakdown_history")
+}
+
+model FuelStockLog {
+  id                 String   @id @default(cuid())
+  date               DateTime @unique @db.Date
+  openingStock       Float
+  deliveryIn         Float    @default(0)
+  totalizerStart     Float?
+  totalizerEnd       Float?
+  fuelOutDtHauling   Float    @default(0)
+  fuelOutLv          Float    @default(0)
+  fuelOutGenset      Float    @default(0)
+  fuelOutRunningUnit Float    @default(0)
+  borrowedMtp        Float    @default(0)
+  closingStock       Float
+  fuelPricePerLiter  Float    @default(0)
+  notes              String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  @@index([date])
+  @@map("fuel_stock_logs")
+}
+
+model PicaItem {
+  id               String     @id @default(cuid())
+  picaNo           String
+  date             DateTime   @db.Date
+  problem          String
+  identification   String
+  correctiveAction String
+  issuedBy         String
+  pic              String
+  dueDate          DateTime?  @db.Date
+  status           PicaStatus @default(OPEN)
+  createdAt        DateTime   @default(now())
+  updatedAt        DateTime   @updatedAt
+
+  @@index([status, date])
+  @@map("pica_items")
 }
 
 model AuditLog {

@@ -78,6 +78,11 @@ export default async function BreakdownPage({
     endTime: r.endTime?.toISOString() ?? null,
     downtimeHours: r.downtimeHours,
     maintenanceCost: r.maintenanceCost,
+    component: r.component,
+    bdCategory: r.bdCategory,
+    activityType: r.activityType,
+    location: r.location,
+    tyrePosition: r.tyrePosition,
     partsUsed: r.inventoryTransactions.map((t) => ({
       name: t.part.name,
       qty: t.qty,

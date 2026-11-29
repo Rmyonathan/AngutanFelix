@@ -58,6 +58,11 @@ export const NAV_ITEMS: NavItem[] = [
         permission: "fuel:read",
       },
       {
+        href: "/operations/pica",
+        label: "PICA Tracker",
+        permission: "operations:read",
+      },
+      {
         href: "/operations/verify",
         label: "Verifikasi Dokumen",
         permission: "ops:verify",
